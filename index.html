@@ -278,6 +278,7 @@ body.holeopen{overflow:hidden;position:fixed;left:0;right:0;width:100%}
 
   <div id="formats" class="fchips" role="radiogroup" aria-label="Formato de juego"></div>
   <p id="fmtDesc" class="fdesc"></p>
+  <div id="spPct" class="pctrow" role="radiogroup" aria-label="Porcentaje de hándicap aplicado" hidden></div>
 
   <section aria-label="Jugadores">
     <p id="sampleHint" class="hint">Valores de ejemplo. Cámbialos por los nombres y los índices reales. Toca el índice para escribirlo y usa las flechas ˄ ˅ del teclado para saltar de un jugador a otro. Para un índice con signo más, pulsa la tecla +.</p>
@@ -398,12 +399,18 @@ Mi Club;Las Palmas;Rojas;71,1;122;72;</pre>
 <script>
 /*CORE-START*/
 const FORMATS={
-  singles:{label:'Match play individual',pct:'100 %',desc:'Cada jugador recibe la diferencia con el mejor hándicap.',min:2},
-  fourballMP:{label:'Fourball match play',pct:'90 %',desc:'90 % de la diferencia con el mejor de los cuatro jugadores.',exact:4},
-  foursomesMP:{label:'Foursomes match play',pct:'50 %',desc:'50 % de la diferencia entre las sumas de cada equipo.',exact:4,teams:true},
   strokePlay:{label:'Stroke play o Stableford',pct:'95 %',desc:'Individual. 95 % del hándicap de campo sin redondear.',min:1},
+  fourballMP:{label:'Fourball match play',pct:'90 %',desc:'90 % de la diferencia con el mejor de los cuatro jugadores.',exact:4},
+  singles:{label:'Match play individual',pct:'100 %',desc:'Cada jugador recibe la diferencia con el mejor hándicap.',min:2},
+  foursomesMP:{label:'Foursomes match play',pct:'50 %',desc:'50 % de la diferencia entre las sumas de cada equipo.',exact:4,teams:true},
   fourballSP:{label:'Fourball stroke play o Stableford',pct:'85 %',desc:'85 % del hándicap de campo sin redondear.',min:2}
 };
+let SP_PCT=95;
+function setSpPct(v){SP_PCT=Number(v)===100?100:95; FORMATS.strokePlay.pct=SP_PCT+' %'; FORMATS.strokePlay.desc='Individual. '+SP_PCT+' % del hándicap de campo sin redondear.';}
+let SG_PCT=100;
+function setSgPct(v){SG_PCT=Number(v)===75?75:100; FORMATS.singles.pct=SG_PCT+' %'; FORMATS.singles.desc=SG_PCT===100?'Cada jugador recibe la diferencia con el mejor hándicap.':'Cada jugador recibe el 75 % de la diferencia con el mejor hándicap.';}
+let FB_PCT=90;
+function setFbPct(v){FB_PCT=Number(v)===75?75:90; FORMATS.fourballMP.pct=FB_PCT+' %'; FORMATS.fourballMP.desc=FB_PCT+' % de la diferencia con el mejor de los cuatro jugadores.';}
 const r6=x=>Number(x.toFixed(6));
 const rnd=x=>Math.round(r6(x));
 function parseHI(s){
@@ -447,7 +454,7 @@ function compute(key,players,course,defaultTee){
   let teams=null;
   if(key==='singles'||key==='fourballMP'){
     const min=Math.min.apply(null,rows.map(r=>r.ph));
-    rows.forEach(r=>{r.diff=r.ph-min; r.strokes=key==='singles'?r.diff:rnd(0.9*r.diff);});
+    rows.forEach(r=>{r.diff=r.ph-min; r.strokes=key==='singles'?(SG_PCT===100?r.diff:rnd(SG_PCT/100*r.diff)):rnd(FB_PCT/100*r.diff);});
   } else if(key==='foursomesMP'){
     teams=['A','B'].map(k=>{const m=rows.filter(r=>r.team===k); return {key:k,members:m,sum:m.reduce((s,r)=>s+r.ph,0),strokes:0};});
     const d=Math.abs(teams[0].sum-teams[1].sum);
@@ -456,7 +463,7 @@ function compute(key,players,course,defaultTee){
     if(higher) higher.strokes=rnd(0.5*d);
     rows.forEach(r=>{r.strokes=null;});
   } else {
-    const pct=key==='strokePlay'?0.95:0.85;
+    const pct=key==='strokePlay'?SP_PCT/100:0.85;
     rows.forEach(r=>{r.pct=pct; r.strokes=rnd(r.raw*pct)+r.adj;});
   }
   rows.forEach(r=>{ if(r.strokes!==null) r.holes=perHole(r.strokes,r.tee.si); });
@@ -934,6 +941,10 @@ $('#addPlayer').addEventListener('click',function(){
 
 /* ---------- Formatos ---------- */
 function renderFormats(){
+  setSpPct(state.spPct); setFbPct(state.fbPct); setSgPct(state.sgPct);
+  var sp=$('#spPct'), opts=state.format==='strokePlay'?[95,100]:(state.format==='fourballMP'?[90,75]:(state.format==='singles'?[100,75]:null));
+  sp.hidden=!opts;
+  if(opts){var cur=state.format==='strokePlay'?SP_PCT:(state.format==='fourballMP'?FB_PCT:SG_PCT); sp.innerHTML='<span class="lab" style="margin:0">Hándicap aplicado</span>'+opts.map(function(v){return '<button type="button" class="fchip" role="radio" data-pct="'+v+'" aria-checked="'+(v===cur)+'">'+v+' %</button>';}).join('');}
   var box=$('#formats');
   box.innerHTML=Object.keys(FORMATS).map(function(k){
     var f=FORMATS[k];
@@ -946,6 +957,15 @@ $('#formats').addEventListener('click',function(e){
   var b=e.target.closest('[data-k]'); if(!b||b.dataset.k===state.format) return;
   state.format=b.dataset.k; renderFormats(); renderPlayers(); changed();
 });
+$('#spPct').addEventListener('click',function(e){
+  var b=e.target.closest('[data-pct]'); if(!b) return;
+  var v=Number(b.dataset.pct);
+  if(state.format==='strokePlay'){ if(v===SP_PCT) return; state.spPct=v; }
+  else if(state.format==='fourballMP'){ if(v===FB_PCT) return; state.fbPct=v; }
+  else if(state.format==='singles'){ if(v===SG_PCT) return; state.sgPct=v; }
+  else return;
+  renderFormats(); changed();
+});
 
 /* ---------- Resultado ---------- */
 function plural(n,s,p){return n+' '+(Math.abs(n)===1?s:p);}
@@ -953,8 +973,8 @@ function strokesLabel(n){return n<0?'+'+(-n):String(n);}
 function calcLine(r,key){
   var s=fmtHI(r.hi)+' × '+r.tee.slope+'/113 + ('+num(r.tee.cr,1)+' − '+r.tee.par+') = '+num(r.raw,2)+' → hándicap de campo '+r.ch;
   if(r.adj) s+=', '+(r.adj>0?'+':'−')+Math.abs(r.adj)+' por el par = '+r.ph;
-  if(key==='singles') s+='. Diferencia con el mejor: '+r.diff+' → '+r.strokes+' golpes';
-  else if(key==='fourballMP') s+='. Diferencia con el mejor: '+r.diff+' × 90 % = '+num(0.9*r.diff,2)+' → '+r.strokes+' golpes';
+  if(key==='singles') s+='. Diferencia con el mejor: '+r.diff+(SG_PCT===100?'':' × '+SG_PCT+' % = '+num(SG_PCT/100*r.diff,2))+' → '+r.strokes+' golpes';
+  else if(key==='fourballMP') s+='. Diferencia con el mejor: '+r.diff+' × '+FB_PCT+' % = '+num(FB_PCT/100*r.diff,2)+' → '+r.strokes+' golpes';
   else s+='. '+num(r.raw,2)+' × '+Math.round(r.pct*100)+' % = '+num(r.raw*r.pct,2)+' → '+rnd(r.raw*r.pct)+(r.adj?(' '+(r.adj>0?'+':'−')+Math.abs(r.adj)):'')+' = '+r.strokes+' golpes';
   return s;
 }
@@ -1607,6 +1627,7 @@ run(true);
 hydrate();
 })();
 </script>
+<style>.pctrow{display:flex;align-items:center;gap:8px;margin:-6px 0 0}.pctrow[hidden]{display:none}</style>
 <style>/*TEMA-PGA*/
 :root{color-scheme:light}
 :root:root{--bg:#ffffff;--surface:#ffffff;--field:#f4f4f4;--fg:#000000;--muted:#8a8a8a;--line:#ededed;--accent:#000000;--accent-fg:#ffffff;--accent-soft:#f2f2f2;--warn:#d72e1f;--warn-soft:#fdecea;--err:#d72e1f;--font-display:'Inter',sans-serif;--font-body:'Inter',sans-serif}
